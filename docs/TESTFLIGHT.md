@@ -17,6 +17,7 @@ The checked-in repository uses placeholder identifiers and an empty development 
 | Development Team | *(unset)* | `PageToPaper.xcodeproj` (`DEVELOPMENT_TEAM` on both targets, Debug + Release) |
 | App Group | `group.com.example.pagetopaper` | `PageToPaper/App/PageToPaper.entitlements`, `PageToPaper/Extension/PageToPaperExtension.entitlements`, `AppPreferences.appGroupID` in `PageToPaper/Shared/AppPreferences.swift` |
 | Keychain Access Group | `$(AppIdentifierPrefix)com.example.pagetopaper.shared` | Both `.entitlements` files, `PageToPaperKeychainAccessGroup` in both `Info.plist` files, and `KeychainSharing.sharedSuffix` in `PageToPaper/Shared/AppPreferences.swift` |
+| Keychain Service | `com.example.pagetopaper.device-token` | `TokenStore.service` in `PageToPaper/Shared/TokenStore.swift` |
 | URL Type Identifier | `com.example.pagetopaper` | `CFBundleURLName` in `PageToPaper/App/Info.plist` (keep `CFBundleURLSchemes` as `pagetopaper`) |
 | OSLog Subsystems | `com.example.pagetopaper` | `AppPreferences.swift`, `TokenStore.swift`, `RemarkableCloudClient.swift`, `SafariWebExtensionHandler.swift` |
 
@@ -28,7 +29,7 @@ Also verify in Xcode Signing & Capabilities:
 
 ## 2. Build & Archive Procedure
 
-1. **Rebuild extension JS and run automated checks:**
+1. **Rebuild extension JS and run automated checks *before* applying local identifier overrides:**
    ```bash
    npm ci
    npm run typecheck
@@ -38,6 +39,7 @@ Also verify in Xcode Signing & Capabilities:
    node scripts/validate-xcodeproj.mjs
    ```
    Confirm `git status` shows no stale uncommitted extension scripts under `PageToPaper/Extension/Resources/`.
+   > **Note:** `scripts/validate_plists.py`, `scripts/validate-xcodeproj.mjs`, and `tests/project.test.ts` assert the checked-in `com.example.pagetopaper` placeholders and are expected to fail once you apply your local signing/identifier edits from Section 1. Run them on a clean checkout first, then apply Section 1 before archiving.
 
 2. **Bump version / build number:**
    - Update `MARKETING_VERSION` (e.g. `0.1.0`) and increment `CURRENT_PROJECT_VERSION` (e.g. `2`) on both `PageToPaper` and `PageToPaperExtension` targets so both bundles stay aligned.
@@ -46,7 +48,7 @@ Also verify in Xcode Signing & Capabilities:
    - Select **Any iOS Device (arm64)** as destination.
    - Run **Product → Archive** using the **PageToPaper** scheme (which archives in **Release** configuration).
    - **Release behavior checks:**
-     - `#if DEBUG` Developer controls (`Mock upload fault`, `Reset onboarding`, placeholder warnings) are automatically stripped in Release.
+     - `#if DEBUG` Developer and **Before TestFlight** sections in **Settings** (including any Debug-only controls such as `Mock upload fault` and `Reset onboarding` once present) are automatically stripped in Release.
      - `MockUploadFault.current()` always returns `.off` in Release.
      - `TokenStore` strictly requires the resolved shared Keychain Access Group and will refuse unshared storage rather than silently diverging between app and extension.
 
@@ -61,7 +63,7 @@ Also verify in Xcode Signing & Capabilities:
   - Current mock build makes zero network calls.
   - Once HTTPS Cloud upload (`URLSession` to TLS endpoints) ships, declare standard HTTPS encryption usage (or add `ITSAppUsesNonExemptEncryption = NO` to `PageToPaper/App/Info.plist` if only OS-provided standard TLS applies, per Apple export compliance rules).
 - **Privacy Manifests (`PrivacyInfo.xcprivacy`):**
-  - Both targets include `PrivacyInfo.xcprivacy` declaring `NSPrivacyTracking = false`, no collected data types, and `NSPrivacyAccessedAPICategoryUserDefaults` with reason `CA92.1` (App Group `UserDefaults` shared between the containing app and its extension).
+  - Both targets include `PrivacyInfo.xcprivacy` declaring `NSPrivacyTracking = false`, no collected data types, and `NSPrivacyAccessedAPICategoryUserDefaults` with reason `1C8F.1` (App Group `UserDefaults` shared between the containing app and its extension).
 - **Beta App Review Notes (if submitting to external testers):**
   - Explain how to enable the Safari Web Extension: **Settings → Safari → Extensions → Page to Paper**, then open any `https://` article in Safari and tap the **Page to Paper** toolbar button.
   - Note clearly if the submitted TestFlight build is currently running in **local test mode** (`MockUploadTransport`, where no actual upload leaves the device and pairing accepts any 8-character code locally).
@@ -92,7 +94,6 @@ Use this disclosure text in TestFlight **Test Information / What to Test** (adju
 ## 5. Known v1 Limitations
 
 - Safari Web Extension on iOS 15.4+ only (no Share Sheet / Action Extension, no macOS Safari target).
-- EPUB 3 only; embedded images degrade to `alt` text (`activeTab` cross-origin image fetch spike in [SPIKES.md](../SPIKES.md) remains open).
+- EPUB 3 only; on `main` the extension captures title, optional byline, and source URL (once Readability HTML extraction lands, embedded images degrade to `alt` text because the `activeTab` cross-origin image fetch spike in [SPIKES.md](../SPIKES.md) remains open, and paywalled, canvas-rendered, or strictly JS-gated pages fall back to title + byline + source URL).
 - Always targets default Inbox/root (no folder picker).
-- Paywalled, canvas-rendered, or strictly JS-gated pages may fall back to title + byline + source URL without article body HTML.
 - Please verify every TestFlight candidate against [docs/QA_CHECKLIST.md](QA_CHECKLIST.md).
